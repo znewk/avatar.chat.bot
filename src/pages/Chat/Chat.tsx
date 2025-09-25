@@ -1,6 +1,7 @@
 import { AvatarPanel } from "../../components/AvatarPanel";
 import { ChatPanel } from "../../components/ChatPanel";
 import { Grid } from "@mui/material";
+import bg from "../../assets/bg.jpg"
 
 export const Chat = () => (
   <Grid container spacing={2} sx={{ p: 2 }}>

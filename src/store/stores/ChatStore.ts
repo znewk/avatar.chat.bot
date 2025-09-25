@@ -1,9 +1,8 @@
 import { makeAutoObservable, runInAction } from "mobx";
-import { ChatSocket } from "../../libs/chatSocket";
 import { tts } from "../../libs/tts";
 import { SpeechRecognition, SpeechRecognitionEvent } from "../../models/web-speech";
+import { ChatApi, ChatMessageDto } from "../../api/ChatApi";
 
-// --- типы Web Speech API (чтобы TS не ругался)
 type SpeechRecognitionConstructor = new () => SpeechRecognition;
 declare global {
   interface Window {
@@ -15,65 +14,137 @@ declare global {
 export type ChatMessage = { id: string; role: "user" | "assistant" | "system"; text: string };
 
 export class ChatStore {
+  // UI / данные
   messages: ChatMessage[] = [];
-  connected = false;
+  connected = false;          // идёт ли активный лонг-пулл
+  chatId?: string;
+  cursor?: string;
 
+  // озвучка/диктовка
   muted = false;
   speaking = false;
   recognizing = false;
 
+  // dictation
   private recognition?: SpeechRecognition;
   private dictationListener?: (text: string, isFinal: boolean) => void;
   private dictationManualStop = false;
 
-  private socket?: ChatSocket;
-  private wsUrl: string;
+  // long-poll управление
+  private pollAbort?: AbortController;
+  private backoffMs = 1000;   // экспоненциальный бэкофф при ошибках
+  private maxBackoffMs = 15000;
 
-
-  constructor(wsUrl: string) {
-    this.wsUrl = wsUrl;
+  constructor() {
     makeAutoObservable(this, {}, { autoBind: true });
-
     tts.onChange((v) => runInAction(() => (this.speaking = v)));
-  }
 
-  // === WS ===
-  connect() {
-    if (this.socket) return;
-    const token = localStorage.getItem("token") ?? undefined;
-    this.socket = new ChatSocket(this.wsUrl, {
-      onOpen: () => runInAction(() => (this.connected = true)),
-      onClose: () => runInAction(() => (this.connected = false)),
-      onMessage: this.handleSocketMessage,
-      onError: (e) => console.error("[WS]", e),
-    });
-    this.socket.connect(token);
-  }
-  disconnect() {
-    this.socket?.close();
-    this.socket = undefined;
-    this.connected = false;
-  }
-
-  private handleSocketMessage(msg: any) {
-    if (msg.type === "ready") return;
-    if (msg.type === "message") {
-      const m: ChatMessage = { id: msg.id ?? crypto.randomUUID(), role: msg.role ?? "assistant", text: msg.text ?? "" };
-      runInAction(() => this.messages.push(m));
-      if (!this.muted && m.role === "assistant" && m.text) tts.speak(m.text);
+    // Необязательно, но удобно: ставим на паузу в фоне
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) this.stopPolling();
+        else if (this.chatId) this.startPolling();
+      });
     }
   }
 
-  sendText(text: string) {
+  // === Жизненный цикл ===
+  async init() {
+    if (this.chatId) return;
+    const { data } = await ChatApi.createChat();
+    runInAction(() => {
+      this.chatId = data.chatId;
+      this.messages = [];
+      this.cursor = undefined;
+    });
+    this.startPolling();
+  }
+
+  dispose() {
+    this.stopPolling();
+  }
+
+  // === Лонг-пулл ===
+  startPolling() {
+    if (!this.chatId || this.pollAbort) return;
+    this.pollAbort = new AbortController();
+    this.connected = true;
+    this.loopPoll(this.pollAbort.signal);
+  }
+
+  stopPolling() {
+    this.pollAbort?.abort();
+    this.pollAbort = undefined;
+    this.connected = false;
+  }
+
+  private async loopPoll(signal: AbortSignal) {
+    while (!signal.aborted && this.chatId) {
+      try {
+        const { data } = await ChatApi.poll(this.chatId, this.cursor, 30000, signal);
+        if (signal.aborted) break;
+
+        if (data?.events?.length) {
+          const newMsgs = data.events.map(this.dtoToMessage);
+          runInAction(() => {
+            this.messages.push(...newMsgs);
+          });
+          // Озвучка только ассистента
+          for (const m of data.events) {
+            if (!this.muted && m.role === "assistant" && m.text) tts.speak(m.text);
+          }
+        }
+        runInAction(() => {
+          this.cursor = data?.cursor ?? this.cursor;
+          this.backoffMs = 1000; // сбросить бэкофф при успехе
+        });
+        // и сразу следующая итерация (сервер сам держит соединение до 30с)
+        continue;
+      } catch (err: any) {
+        if (signal.aborted) break;
+        // сеть/сервер: подождём и попробуем снова
+        await this.delay(this.backoffMs);
+        this.backoffMs = Math.min(this.backoffMs * 2, this.maxBackoffMs);
+      }
+    }
+    runInAction(() => (this.connected = false));
+  }
+
+  private delay(ms: number) {
+    return new Promise((res) => setTimeout(res, ms));
+  }
+
+  private dtoToMessage(dto: ChatMessageDto): ChatMessage {
+    return { id: dto.id, role: dto.role, text: dto.text };
+  }
+
+  // === Отправка текста ===
+  async sendText(text: string) {
+    if (!text.trim()) return;
+    if (!this.chatId) await this.init();
+
     const id = crypto.randomUUID();
     runInAction(() => this.messages.push({ id, role: "user", text }));
-    this.socket?.send({ type: "text", text });
+
+    try {
+      await ChatApi.sendMessage(this.chatId!, { role: "user", text });
+      // Ответ ассистента придёт через poll; ничего больше не делаем.
+    } catch (e) {
+      // можно пометить сообщение как ошибочное, если нужно
+      // тут для простоты ничего не делаем
+    }
+
+    // убедимся, что polling активен
+    if (!this.connected) this.startPolling();
   }
 
   // === Mute ===
-  toggleMute() { this.muted = !this.muted; if (this.muted) tts.stop(); }
+  toggleMute() {
+    this.muted = !this.muted;
+    if (this.muted) tts.stop();
+  }
 
-  // === Dictation (speech-to-text в браузере) ===
+  // === Dictation (Web Speech API) ===
   setDictationListener(cb?: (text: string, isFinal: boolean) => void) {
     this.dictationListener = cb;
   }
@@ -101,9 +172,8 @@ export class ChatStore {
     rec.onerror = () => { this.recognizing = false; };
     rec.onend = () => {
       this.recognizing = false;
-      // авто-перезапуск, если пользователь не нажал «Стоп диктовка»
       if (!this.dictationManualStop) {
-        try { rec.start(); } catch { }
+        try { rec.start(); } catch {}
       }
     };
     rec.onresult = (ev: SpeechRecognitionEvent) => {
@@ -112,13 +182,12 @@ export class ChatStore {
       this.dictationListener?.(text, res.isFinal);
     };
 
-    try { rec.start(); } catch { }
+    try { rec.start(); } catch {}
   }
 
   stopDictation() {
     this.dictationManualStop = true;
     if (!this.recognizing) return;
-    try { this.recognition?.stop(); } catch { }
+    try { this.recognition?.stop(); } catch {}
   }
-
 }

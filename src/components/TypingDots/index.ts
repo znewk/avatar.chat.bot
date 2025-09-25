@@ -1,1 +1,1 @@
-export * from "./TypingDots";
+export * from "./TypingDots"

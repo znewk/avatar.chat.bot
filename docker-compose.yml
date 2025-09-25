@@ -1,0 +1,26 @@
+version: "3.9"
+
+services:
+  azrkportal:
+    image: avatarchatbot
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: avatarchatbot
+    hostname: avatarchatbot
+    environment:
+      - "VITE_BACKEND_API_URL=http://195.12.123.58/gateway"
+      - "GLOBAL_NETWORK=ndbazrk.intranet"
+      - "SERVICE_VERSION=0.0.1-SNAPSHOT"
+      - "GROUP_ID=ndbecology.kz"
+      - http_proxy=http://192.168.39.131:80
+      - https_proxy=http://192.168.39.131:80
+    ports:
+      - 5173:5173
+
+
+networks:
+  default:
+    name: ${GLOBAL_NETWORK}
+    external: true
