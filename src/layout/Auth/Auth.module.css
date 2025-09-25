@@ -1,0 +1,7 @@
+.login_bg {
+  background-image: url("../../assets/backgorund.png");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: cover;
+  filter: brightness(0.5);
+}

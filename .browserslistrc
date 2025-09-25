@@ -1,0 +1,6 @@
+# Browsers that we support
+# Check browsers list: npx browserslist
+
+defaults
+maintained node versions
+last 20 versions

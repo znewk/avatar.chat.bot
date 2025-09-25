@@ -1,0 +1,67 @@
+/* Montserrat */
+@import url("https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap");
+
+/* DM Serif */
+/* @import url("https://fonts.googleapis.com/css2?family=DM+Serif+Text:ital@0;1&display=swap"); */
+
+body {
+  font-family: "Montserrat", BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen",
+    "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  margin: 0;
+}
+
+:root {
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  text-wrap: balance;
+}
+
+p,
+span,
+a {
+  text-wrap: pretty;
+}
+
+a {
+  text-decoration: none;
+  outline: transparent;
+}
+
+/* a:hover {
+  text-decoration: text-color underline;
+} */
+
+/* a:active {
+  background: inherit;
+  color: inherit;
+} */
+
+/*
+  Fade in animation class: fadein animation-duration-1000
+*/
+
+/* Государственные символы */
+/* https://www.akorda.kz/ru/state_symbols/kazakhstan_emblem */
+
+/* rgba(255, 255, 255, 0.4);  */
+/* .glassmorphism {
+  background-color:  #111111;
+  backdrop-filter: blur(15px);
+  -webkit-backdrop-filter: blur(15px);
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.4);
+} */
